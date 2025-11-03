@@ -1,0 +1,55 @@
+#!/bin/bash
+
+# Function to get resource usage of all pods by namespace and sort by CPU or Memory
+kubectl_top_ns() {
+  local sort_by=$1
+  # Print the header
+  printf "| %-40s | %-10s | %-10s |\n" "NAMESPACE" "CPU" "MEMORY"
+  printf "|%s|%s|%s|\n" "$(printf '%0.1s' "-"{1..42})" "$(printf '%0.1s' "-"{1..12})" "$(printf '%0.1s' "-"{1..12})"
+  # Get the resource usage and format the output
+  kubectl top pod --all-namespaces --no-headers | \
+  awk '
+  function convert_cpu(cpu) {
+    if (cpu ~ /m$/) {
+      return substr(cpu, 1, length(cpu)-1)
+    } else {
+      return cpu * 1000
+    }
+  }
+  function format_cpu(cpu) {
+    if (cpu >= 1000) {
+      return cpu / 1000 " "
+    } else {
+      return cpu "m"
+    }
+  }
+  {
+    cpu[$1]+=convert_cpu($3);
+    mem[$1]+=$4;
+    total_cpu+=convert_cpu($3);
+    total_mem+=$4;
+  }
+  END {
+    for (ns in cpu) {
+      printf "| %-40s | %-10d | %-10s |\n", ns, cpu[ns], mem[ns] > "/tmp/kubectl_top_ns_data"
+    }
+    printf "| %-40s | %-10d | %-10s |\n", "TOTAL", total_cpu, total_mem > "/tmp/kubectl_top_ns_total"
+  }'
+  
+  # Sort the data and append the total
+  if [ "$sort_by" == "cpu" ]; then
+    sort -t'|' -k3 -nr /tmp/kubectl_top_ns_data
+  elif [ "$sort_by" == "memory" ]; then
+    sort -t'|' -k4 -nr /tmp/kubectl_top_ns_data
+  else
+    cat /tmp/kubectl_top_ns_data
+  fi
+  
+  # Append the horizontal line and total at the end
+  printf "|%s|%s|%s|\n" "$(printf '%0.1s' "-"{1..42})" "$(printf '%0.1s' "-"{1..12})" "$(printf '%0.1s' "-"{1..12})"
+  cat /tmp/kubectl_top_ns_total
+  rm /tmp/kubectl_top_ns_data /tmp/kubectl_top_ns_total
+}
+
+# Call the function with the argument passed to the script
+kubectl_top_ns "$1"
